@@ -1,0 +1,1 @@
+﻿Backgrounder OOM on node-03: drain active jobs, restart backgrounder, increase JVM heap only after verifying extract concurrency.

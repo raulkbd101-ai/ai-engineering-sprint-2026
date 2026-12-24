@@ -12,6 +12,7 @@ class Severity(str, Enum):
 class IncidentRequest(BaseModel):
     incident_id: str = Field(..., examples=["INC-4092"])
     source_system: str = Field(..., examples=["tableau-server", "snowflake", "looker"])
+    env: str = Field(default="prod", examples=["prod", "staging"])
     log_text: str = Field(..., min_length=10, description="Raw error log or ticket description")
 
 
@@ -22,3 +23,4 @@ class IncidentTriageResponse(BaseModel):
     summary: str
     recommended_action: str
     confidence: float = Field(..., ge=0.0, le=1.0)
+    citations: list[str] = Field(default_factory=list)

@@ -1,0 +1,1 @@
+﻿Legacy staging note: force-kill all pods immediately.

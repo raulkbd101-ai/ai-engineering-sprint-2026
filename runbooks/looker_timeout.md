@@ -1,0 +1,1 @@
+﻿PDT build timeout: inspect PDT regeneration queue and database lock wait times before scaling.
