@@ -1,17 +1,16 @@
-from fastapi import FastAPI
-from .config import get_settings
-from .llm_service import triage_incident_with_llm
-from .schemas import IncidentRequest, IncidentTriageResponse
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from .agent_graph import incident_graph
+from .agent_graph import build_incident_graph
+from .config import get_settings
+from .llm_service import triage_incident_with_llm
+from .schemas import IncidentRequest, IncidentTriageResponse
 
-app = FastAPI(
-    title="AI Incident Triage Platform",
-    version="0.2.0",
-    description="Day 2: FastAPI + Pydantic v2 + Gemini structured output + Langfuse tracing.",
-)
 
 class ApprovalRequest(BaseModel):
     incident_id: str
@@ -19,15 +18,43 @@ class ApprovalRequest(BaseModel):
     note: str = ""
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    backend = settings.checkpoint_backend.lower().strip()
+
+    if backend == "postgres":
+        if not settings.checkpoint_postgres_uri:
+            raise ValueError(
+                "CHECKPOINT_POSTGRES_URI must be set when CHECKPOINT_BACKEND=postgres"
+            )
+        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+        async with AsyncPostgresSaver.from_conn_string(
+            settings.checkpoint_postgres_uri
+        ) as saver:
+            await saver.setup()
+            app.state.graph = build_incident_graph(checkpointer=saver)
+            yield
+    else:
+        db_path = Path(settings.checkpoint_sqlite_path)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        async with AsyncSqliteSaver.from_conn_string(str(db_path)) as saver:
+            await saver.setup()
+            app.state.graph = build_incident_graph(checkpointer=saver)
+            yield
+
+
+app = FastAPI(
+    title="AI Incident Triage Platform",
+    version="0.2.0",
+    lifespan=lifespan,
+)
+
+
 @app.get("/health")
 async def health_check():
-    settings = get_settings()
-    return {
-        "status": "ok",
-        "service": "ai-incident-triage",
-        "llm_configured": bool(settings.gemini_api_key),
-        "model": settings.gemini_model,
-    }
+    return {"status": "ok"}
 
 
 @app.post("/triage", response_model=IncidentTriageResponse)
@@ -39,12 +66,14 @@ async def triage_incident(request: IncidentRequest):
         model_name=settings.gemini_model,
     )
 
+
 @app.post("/agent/start")
-async def start_agent_workflow(request: IncidentRequest):
+async def start_agent_workflow(request: IncidentRequest, http_request: Request):
     settings = get_settings()
     config = {"configurable": {"thread_id": request.incident_id}}
+    graph = getattr(http_request.app.state, "graph", None) or build_incident_graph()
 
-    result = await incident_graph.ainvoke(
+    result = await graph.ainvoke(
         {
             "request": request.model_dump(mode="json"),
             "api_key": settings.gemini_api_key,
@@ -71,9 +100,11 @@ async def start_agent_workflow(request: IncidentRequest):
 
 
 @app.post("/agent/resume")
-async def resume_agent_workflow(approval: ApprovalRequest):
+async def resume_agent_workflow(approval: ApprovalRequest, http_request: Request):
     config = {"configurable": {"thread_id": approval.incident_id}}
-    result = await incident_graph.ainvoke(
+    graph = getattr(http_request.app.state, "graph", None) or build_incident_graph()
+
+    result = await graph.ainvoke(
         Command(resume={"approved": approval.approved, "note": approval.note}),
         config=config,
     )

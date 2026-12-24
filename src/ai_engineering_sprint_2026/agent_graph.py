@@ -20,7 +20,7 @@ class IncidentState(TypedDict, total=False):
 
 
 async def triage_node(state: IncidentState) -> dict:
-    """Step 1: Reuse Day 4-5 Hybrid RAG + Gemini triage."""
+    """Step 1: Reuse Hybrid RAG + Gemini triage."""
     req = IncidentRequest.model_validate(state["request"])
     result: IncidentTriageResponse = await triage_incident_with_llm(
         request=req,
@@ -90,7 +90,7 @@ def auto_close_node(state: IncidentState) -> dict:
     }
 
 
-def build_incident_graph():
+def build_incident_graph(checkpointer=None):
     graph = StateGraph(IncidentState)
 
     graph.add_node("triage", triage_node)
@@ -111,7 +111,7 @@ def build_incident_graph():
     graph.add_edge("execute_action", END)
     graph.add_edge("auto_close", END)
 
-    return graph.compile(checkpointer=MemorySaver())
+    return graph.compile(checkpointer=checkpointer or MemorySaver())
 
 
 incident_graph = build_incident_graph()

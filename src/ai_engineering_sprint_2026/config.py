@@ -1,9 +1,12 @@
-from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    checkpoint_backend: str = "sqlite"
+    checkpoint_sqlite_path: str = "data/checkpoints.sqlite"
+    checkpoint_postgres_uri: str = ""
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
@@ -13,6 +16,5 @@ class Settings(BaseSettings):
     langfuse_host: str = "https://us.cloud.langfuse.com"
 
 
-@lru_cache
 def get_settings() -> Settings:
     return Settings()
