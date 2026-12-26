@@ -1,0 +1,41 @@
+name: AI Kitchen CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  eval-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run evals
+        run: python -m scripts.run_evals
+      - name: Run unit tests
+        run: python -m pytest
+      - name: Verify Docker build
+        run: docker build -t ai-kitchen-api:ci .
+      - name: Smoke-test API container
+        run: |
+          docker run -d --name ai-kitchen-api-ci -p 8000:8000 \
+            -e CHECKPOINT_SQLITE_PATH=/tmp/checkpoints.sqlite ai-kitchen-api:ci
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://localhost:8000/health; then
+              curl --fail --silent http://localhost:8000/openapi.json > /dev/null
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs ai-kitchen-api-ci
+          exit 1
+      - name: Remove API smoke-test container
+        if: always()
+        run: docker rm --force ai-kitchen-api-ci || true

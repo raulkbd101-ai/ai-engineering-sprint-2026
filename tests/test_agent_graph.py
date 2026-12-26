@@ -27,14 +27,17 @@ async def test_hitl_interrupt_and_resume_approve():
         },
         "api_key": "test-key",
         "model_name": "gemini-3.5-flash-lite",
+        "qdrant_url": "http://qdrant:6333",
     }
 
+    triage_mock = AsyncMock(return_value=mock_triage)
     with patch(
         "ai_engineering_sprint_2026.agent_graph.triage_incident_with_llm",
-        new=AsyncMock(return_value=mock_triage),
+        new=triage_mock,
     ):
         paused = await incident_graph.ainvoke(state_in, config=config)
         assert "__interrupt__" in paused
+        assert triage_mock.await_args.kwargs["qdrant_url"] == "http://qdrant:6333"
 
         resumed = await incident_graph.ainvoke(
             Command(resume={"approved": True, "note": "LGTM"}),

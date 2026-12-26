@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     checkpoint_backend: str = "sqlite"
     checkpoint_sqlite_path: str = "data/checkpoints.sqlite"
     checkpoint_postgres_uri: str = ""
+    qdrant_url: str = "http://localhost:6333"
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"

@@ -64,6 +64,7 @@ async def triage_incident(request: IncidentRequest):
         request=request,
         api_key=settings.gemini_api_key,
         model_name=settings.gemini_model,
+        qdrant_url=settings.qdrant_url,
     )
 
 
@@ -78,6 +79,7 @@ async def start_agent_workflow(request: IncidentRequest, http_request: Request):
             "request": request.model_dump(mode="json"),
             "api_key": settings.gemini_api_key,
             "model_name": settings.gemini_model,
+            "qdrant_url": settings.qdrant_url,
         },
         config=config,
     )
@@ -97,7 +99,6 @@ async def start_agent_workflow(request: IncidentRequest, http_request: Request):
         "triage": result.get("triage"),
         "execution_log": result.get("execution_log"),
     }
-
 
 @app.post("/agent/resume")
 async def resume_agent_workflow(approval: ApprovalRequest, http_request: Request):

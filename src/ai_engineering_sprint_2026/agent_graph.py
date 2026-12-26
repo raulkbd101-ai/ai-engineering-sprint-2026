@@ -12,6 +12,7 @@ class IncidentState(TypedDict, total=False):
     request: dict
     api_key: str
     model_name: str
+    qdrant_url: str
     triage: dict
     approval_status: str
     reviewer_note: str
@@ -26,6 +27,7 @@ async def triage_node(state: IncidentState) -> dict:
         request=req,
         api_key=state["api_key"],
         model_name=state["model_name"],
+        qdrant_url=state.get("qdrant_url", "http://localhost:6333"),
     )
     return {"triage": result.model_dump(mode="json")}
 

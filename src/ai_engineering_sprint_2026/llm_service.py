@@ -49,6 +49,7 @@ async def triage_incident_with_llm(
     request: IncidentRequest,
     api_key: str,
     model_name: str,
+    qdrant_url: str = "http://localhost:6333",
 ) -> IncidentTriageResponse:
     retrieved_docs: list[dict] = []
     if api_key:
@@ -60,6 +61,7 @@ async def triage_incident_with_llm(
                 source_system=request.source_system,
                 env=request.env,
                 limit=2,
+                qdrant_url=qdrant_url,
             )
         except Exception as exc:
             logger.warning("Qdrant retrieval skipped (%s); continuing without RAG context.", exc)
