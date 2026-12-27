@@ -77,7 +77,7 @@ async def start_agent_workflow(request: IncidentRequest, http_request: Request):
     result = await graph.ainvoke(
         {
             "request": request.model_dump(mode="json"),
-            "api_key": settings.gemini_api_key,
+            #"api_key": settings.gemini_api_key,
             "model_name": settings.gemini_model,
             "qdrant_url": settings.qdrant_url,
         },
