@@ -3,6 +3,7 @@ from typing import Literal, TypedDict
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
+from .config import get_settings
 
 from .llm_service import triage_incident_with_llm
 from .schemas import IncidentRequest, IncidentTriageResponse
@@ -25,7 +26,7 @@ async def triage_node(state: IncidentState) -> dict:
     req = IncidentRequest.model_validate(state["request"])
     result: IncidentTriageResponse = await triage_incident_with_llm(
         request=req,
-        api_key=state["api_key"],
+        api_key=get_settings().gemini_api_key,
         model_name=state["model_name"],
         qdrant_url=state.get("qdrant_url", "http://localhost:6333"),
     )
