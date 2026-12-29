@@ -1,5 +1,5 @@
 import sys
-from src.guardrails import (
+from ai_engineering_sprint_2026.guardrails import (
     BudgetState,
     GuardrailViolation,
     check_and_scrub_input,
