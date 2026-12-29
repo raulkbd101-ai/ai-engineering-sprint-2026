@@ -23,7 +23,11 @@ def client(monkeypatch, tmp_path):
         "ai_engineering_sprint_2026.agent_graph.triage_incident_with_llm",
         new=AsyncMock(return_value=fake),
     ):
-        with TestClient(app, raise_server_exceptions=False) as test_client:
+        with TestClient(
+            app,
+            raise_server_exceptions=False,
+            headers={"Authorization": "Bearer t-meera"},
+        ) as test_client:
             yield test_client
 
 
@@ -39,6 +43,7 @@ def test_second_approval_returns_409(client):
     client.post(
         "/agent/start",
         json={"incident_id": "AP-1", "source_system": "looker", "log_text": "server is down badly"},
+                headers={"Authorization": "Bearer t-ravi"},
     )
     assert resume(client, "AP-1").status_code == 200
     assert resume(client, "AP-1").status_code == 409
