@@ -3,9 +3,14 @@ from dataclasses import dataclass
 
 # Lightweight regex patterns for common PII
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-PHONE_RE = re.compile(r"\b(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b")
+PHONE_RE = re.compile(
+    r"(?<![\w-])(?:"
+    r"\+\d[\d\s-]{8,14}\d"
+    r"|(?:\(\d{3}\)\s?|\d{3}[-.\s])\d{3}[-.\s]\d{4}"
+    r")(?![\w-])"
+)
 SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
-API_KEY_RE = re.compile(r"\b(?:AIza[0-9A-Za-z\-_]{20,}|sk-[0-9A-Za-z]{20,})\b")
+API_KEY_RE = re.compile(r"\b(?:AIza[0-9A-Za-z_-]{20,}|(?:sk|pk)-[0-9A-Za-z_-]{20,})")
 
 # Simple budget cap (~4 chars per token heuristic)
 MAX_INPUT_TOKENS = 4000
