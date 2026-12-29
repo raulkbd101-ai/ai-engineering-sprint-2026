@@ -1,6 +1,6 @@
 import pytest
 
-from src.guardrails import redact_pii
+from ai_engineering_sprint_2026.guardrails import redact_pii
 
 
 @pytest.mark.parametrize(
