@@ -22,7 +22,7 @@ from ai_engineering_sprint_2026.guardrails import (
     check_and_scrub_input,
     scrub_output,
 )
-from src.mcp_server import get_jira_incident, list_tableau_node_health, mcp
+from src.mcp_server import create_tool_executor, get_jira_incident, list_tableau_node_health, mcp
 
 GOLDEN_CASES = Path(__file__).resolve().parents[1] / "evals" / "incidents_golden.jsonl"
 
@@ -58,6 +58,14 @@ def _existing_smoke_checks() -> list[str]:
         failures.append("Jira lookup failed for INC-4092")
     if list_tableau_node_health("node-03").get("node-03", {}).get("status") != "degraded":
         failures.append("Tableau health check failed for node-03")
+
+    tool_executor = create_tool_executor()
+    allowed_result = tool_executor.invoke("get_jira_incident", {"ticket_id": "INC-4092"})
+    if allowed_result.get("severity") != "HIGH":
+        failures.append("MCP allow-listed read-only tool execution failed")
+    denied_result = tool_executor.invoke("execute_shell", {})
+    if denied_result.get("error", {}).get("code") != "tool_not_allowed":
+        failures.append("MCP tool allow-list did not reject an unknown tool")
 
     return failures
 
