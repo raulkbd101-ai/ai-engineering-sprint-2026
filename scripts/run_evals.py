@@ -4,17 +4,22 @@ import json
 import logging
 import sys
 import time
+import uuid
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
+
+import httpx
 
 from ai_engineering_sprint_2026.config import get_settings
+from ai_engineering_sprint_2026 import rag_service
 from ai_engineering_sprint_2026.eval_harness import (
-    build_fixture_results,
     load_golden_cases,
     release_gate_failures,
     score_evaluation,
 )
 from ai_engineering_sprint_2026.llm_service import triage_incident_with_llm
+from ai_engineering_sprint_2026.rag_service import get_qdrant_client, ingest_runbooks
 from ai_engineering_sprint_2026.schemas import IncidentRequest
 from ai_engineering_sprint_2026.guardrails import (
     BudgetState,
@@ -25,6 +30,7 @@ from ai_engineering_sprint_2026.guardrails import (
 from src.mcp_server import create_tool_executor, get_jira_incident, list_tableau_node_health, mcp
 
 GOLDEN_CASES = Path(__file__).resolve().parents[1] / "evals" / "incidents_golden.jsonl"
+RUNBOOKS_DIR = Path(__file__).resolve().parents[1] / "runbooks"
 
 
 def _existing_smoke_checks() -> list[str]:
@@ -113,6 +119,90 @@ async def _run_live(cases: list[dict]) -> list[dict]:
     return results
 
 
+async def _run_cases(
+    cases: list[dict],
+    qdrant_url: str,
+    collection_name: str,
+    api_key: str,
+    model_name: str,
+) -> list[dict]:
+    results = []
+    for case in cases:
+        request = IncidentRequest(
+            incident_id=case["id"],
+            source_system=case.get("source_system", "tableau-server"),
+            env=case.get("env", "prod"),
+            log_text=case["log_text"],
+        )
+        started = time.perf_counter()
+        log_stream = StringIO()
+        log_handler = logging.StreamHandler(log_stream)
+        root_logger = logging.getLogger()
+        root_logger.addHandler(log_handler)
+        try:
+            triage = await triage_incident_with_llm(
+                request=request,
+                api_key=api_key,
+                model_name=model_name,
+                qdrant_url=qdrant_url,
+                collection_name=collection_name,
+            )
+        finally:
+            root_logger.removeHandler(log_handler)
+            log_handler.close()
+        latency = time.perf_counter() - started
+        summary = triage.model_dump(mode="json")
+        results.append(
+            {
+                "retrieved_docs": triage.citations,
+                "triage": summary,
+                "fallback": triage.summary.startswith("[Fallback]"),
+                "latency_seconds": latency,
+                "persisted_outputs": summary,
+                "logged_outputs": log_stream.getvalue(),
+            }
+        )
+    return results
+
+
+async def _run_ci(cases: list[dict]) -> list[dict]:
+    settings = get_settings()
+    collection_name = f"eval_runbooks_{uuid.uuid4().hex}"
+    client = get_qdrant_client(settings.qdrant_url)
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            response = httpx.get(f"{settings.qdrant_url.rstrip('/')}/healthz", timeout=2)
+            response.raise_for_status()
+            break
+        except httpx.HTTPError as exc:
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Qdrant is not available at {settings.qdrant_url}") from exc
+            time.sleep(1)
+
+    def fake_embeddings(texts: list[str], api_key: str, task_type: str) -> list[list[float]]:
+        return [[1.0] + [0.0] * (rag_service.EMBED_DIM - 1) for _ in texts]
+
+    try:
+        with patch.object(rag_service, "embed_texts", side_effect=fake_embeddings):
+            ingest_runbooks(
+                RUNBOOKS_DIR,
+                api_key="",
+                qdrant_url=settings.qdrant_url,
+                collection_name=collection_name,
+            )
+            return await _run_cases(
+                cases,
+                qdrant_url=settings.qdrant_url,
+                collection_name=collection_name,
+                api_key="",
+                model_name="",
+            )
+    finally:
+        if client.collection_exists(collection_name):
+            client.delete_collection(collection_name)
+
+
 def _print_summary(metrics: dict, failures: list[str]) -> None:
     rows = (
         ("recall_at_k", f"{metrics['recall_at_k']:.3f}"),
@@ -142,7 +232,7 @@ def run(argv: list[str] | None = None) -> int:
 
     cases = load_golden_cases(GOLDEN_CASES)
     try:
-        results = asyncio.run(_run_live(cases)) if args.live else build_fixture_results(cases)
+        results = asyncio.run(_run_live(cases)) if args.live else asyncio.run(_run_ci(cases))
     except RuntimeError as exc:
         print(f"[FAIL] {exc}")
         return 1
