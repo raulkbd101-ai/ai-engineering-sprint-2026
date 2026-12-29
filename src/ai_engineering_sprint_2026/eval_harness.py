@@ -18,37 +18,6 @@ def load_golden_cases(path: Path) -> list[dict[str, Any]]:
         return [json.loads(line) for line in golden_file if line.strip()]
 
 
-def build_fixture_results(cases: list[dict[str, Any]], k: int = 3) -> list[dict[str, Any]]:
-    """Produce deterministic retrieval and triage outputs for CI."""
-    results = []
-    for case in cases:
-        log_text = case["log_text"].lower()
-        if any(term in log_text for term in ("out of memory", "oom", "crash")):
-            severity = "critical"
-        elif any(term in log_text for term in ("timeout", "timed out", "unreachable")):
-            severity = "high"
-        elif "cannot download" in log_text:
-            severity = "low"
-        else:
-            severity = "medium"
-
-        retrieved = case.get("expected_runbooks", [])[:k]
-        triage = {
-            "incident_id": case["id"],
-            "severity": severity,
-            "warning": None if retrieved else NO_RUNBOOK_WARNING,
-        }
-        results.append(
-            {
-                "retrieved_docs": retrieved,
-                "triage": triage,
-                "fallback": False,
-                "latency_seconds": 0.0,
-            }
-        )
-    return results
-
-
 def _retrieved_names(result: dict[str, Any]) -> list[str]:
     docs = result.get("retrieved_docs", [])
     return [

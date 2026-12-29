@@ -28,11 +28,11 @@ def embed_texts(texts: list[str], api_key: str, task_type: str) -> list[list[flo
     return [emb.values for emb in result.embeddings]
 
 
-def ensure_collection(client: QdrantClient) -> None:
-    if client.collection_exists(COLLECTION_NAME):
+def ensure_collection(client: QdrantClient, collection_name: str = COLLECTION_NAME) -> None:
+    if client.collection_exists(collection_name):
         return
     client.create_collection(
-        collection_name=COLLECTION_NAME,
+        collection_name=collection_name,
         vectors_config={
             DENSE_VECTOR_NAME: models.VectorParams(
                 size=EMBED_DIM,
@@ -47,9 +47,14 @@ def ensure_collection(client: QdrantClient) -> None:
     )
 
 
-def ingest_runbooks(runbooks_dir: Path, api_key: str, qdrant_url: str = "http://localhost:6333") -> int:
+def ingest_runbooks(
+    runbooks_dir: Path,
+    api_key: str,
+    qdrant_url: str = "http://localhost:6333",
+    collection_name: str = COLLECTION_NAME,
+) -> int:
     client = get_qdrant_client(qdrant_url)
-    ensure_collection(client)
+    ensure_collection(client, collection_name)
 
     files = sorted(runbooks_dir.glob("*.md"))
     if not files:
@@ -78,7 +83,7 @@ def ingest_runbooks(runbooks_dir: Path, api_key: str, qdrant_url: str = "http://
             )
         )
 
-    client.upsert(collection_name=COLLECTION_NAME, points=points)
+    client.upsert(collection_name=collection_name, points=points)
     return len(points)
 
 
@@ -89,6 +94,7 @@ def retrieve_hybrid_runbooks(
     env: str = "prod",
     limit: int = 3,
     qdrant_url: str = "http://localhost:6333",
+    collection_name: str = COLLECTION_NAME,
 ) -> list[dict]:
     client = get_qdrant_client(qdrant_url)
     query_vector = embed_texts([query], api_key=api_key, task_type="RETRIEVAL_QUERY")[0]
@@ -101,7 +107,7 @@ def retrieve_hybrid_runbooks(
     )
 
     response = client.query_points(
-        collection_name=COLLECTION_NAME,
+        collection_name=collection_name,
         prefetch=[
             models.Prefetch(
                 query=query_vector,

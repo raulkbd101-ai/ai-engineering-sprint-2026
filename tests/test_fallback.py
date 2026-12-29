@@ -15,6 +15,7 @@ from ai_engineering_sprint_2026.schemas import IncidentRequest
         ("PDT build timeout on Looker", "high"),
         ("Repeated timeouts on extract refresh", "high"),
         ("Query timed out after 600 seconds", "high"),
+        ("Site is unreachable from external check", "high"),
         ("Dashboard slowness reported by finance", "high"),
     ],
 )
