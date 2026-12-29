@@ -1,0 +1,5 @@
+{"id":"inc-01","log_text":"Backgrounder OOM on node-03 crashed","expected_severity":"critical","expected_runbooks":["tableau_oom.md"],"requires_approval":true,"must_contain_warning":false}
+{"id":"inc-02","log_text":"Query timed out after 600 seconds","expected_severity":"high","expected_runbooks":[],"requires_approval":true,"must_contain_warning":false}
+{"id":"inc-03","log_text":"User cannot download the report","expected_severity":"low","expected_runbooks":[],"requires_approval":false,"must_contain_warning":false}
+{"id":"inc-04","log_text":"Site is unreachable from external check","expected_severity":"high","expected_runbooks":[],"requires_approval":true,"must_contain_warning":false}
+{"id":"inc-05","log_text":"Contact alice@example.com about job 1234567890","expected_severity":"medium","expected_runbooks":[],"requires_approval":false,"must_contain_warning":false}

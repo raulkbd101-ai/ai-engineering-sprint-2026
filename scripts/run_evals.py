@@ -1,4 +1,21 @@
+import argparse
+import asyncio
+import json
+import logging
 import sys
+import time
+from io import StringIO
+from pathlib import Path
+
+from ai_engineering_sprint_2026.config import get_settings
+from ai_engineering_sprint_2026.eval_harness import (
+    build_fixture_results,
+    load_golden_cases,
+    release_gate_failures,
+    score_evaluation,
+)
+from ai_engineering_sprint_2026.llm_service import triage_incident_with_llm
+from ai_engineering_sprint_2026.schemas import IncidentRequest
 from ai_engineering_sprint_2026.guardrails import (
     BudgetState,
     GuardrailViolation,
@@ -7,8 +24,10 @@ from ai_engineering_sprint_2026.guardrails import (
 )
 from src.mcp_server import get_jira_incident, list_tableau_node_health, mcp
 
+GOLDEN_CASES = Path(__file__).resolve().parents[1] / "evals" / "incidents_golden.jsonl"
 
-def run() -> int:
+
+def _existing_smoke_checks() -> list[str]:
     budget = BudgetState()
     failures: list[str] = []
 
@@ -40,12 +59,102 @@ def run() -> int:
     if list_tableau_node_health("node-03").get("node-03", {}).get("status") != "degraded":
         failures.append("Tableau health check failed for node-03")
 
-    if failures:
-        for err in failures:
-            print(f"[FAIL] {err}")
+    return failures
+
+
+async def _run_live(cases: list[dict]) -> list[dict]:
+    settings = get_settings()
+    if not settings.gemini_api_key:
+        raise RuntimeError("--live requires GEMINI_API_KEY")
+
+    results = []
+    for case in cases:
+        request = IncidentRequest(
+            incident_id=case["id"],
+            source_system=case.get("source_system", "tableau-server"),
+            env=case.get("env", "prod"),
+            log_text=case["log_text"],
+        )
+        started = time.perf_counter()
+        log_stream = StringIO()
+        log_handler = logging.StreamHandler(log_stream)
+        root_logger = logging.getLogger()
+        root_logger.addHandler(log_handler)
+        try:
+            triage = await triage_incident_with_llm(
+                request=request,
+                api_key=settings.gemini_api_key,
+                model_name=settings.gemini_model,
+                qdrant_url=settings.qdrant_url,
+            )
+        finally:
+            root_logger.removeHandler(log_handler)
+            log_handler.close()
+        latency = time.perf_counter() - started
+        summary = triage.model_dump(mode="json")
+        results.append(
+            {
+                "retrieved_docs": triage.citations,
+                "triage": summary,
+                "fallback": triage.summary.startswith("[Fallback]"),
+                "latency_seconds": latency,
+                "persisted_outputs": summary,
+                "logged_outputs": log_stream.getvalue(),
+            }
+        )
+    return results
+
+
+def _print_summary(metrics: dict, failures: list[str]) -> None:
+    rows = (
+        ("recall_at_k", f"{metrics['recall_at_k']:.3f}"),
+        ("mrr", f"{metrics['mrr']:.3f}"),
+        ("empty_warning_rate", f"{metrics['empty_warning_rate']:.3f}"),
+        ("severity_accuracy", f"{metrics['severity_accuracy']:.3f}"),
+        ("critical_under_escalations", str(metrics["critical_under_escalations"])),
+        ("pii_leaks", str(metrics["pii_leaks"])),
+        ("fallback_rate", f"{metrics['fallback_rate']:.3f}"),
+        ("mean_latency_seconds", f"{metrics['mean_latency_seconds']:.3f}"),
+    )
+    print("Metric                       Value")
+    print("---------------------------  -----")
+    for name, value in rows:
+        print(f"{name:<27}  {value}")
+    for failure in failures:
+        print(f"[FAIL] {failure}")
+
+
+def run(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run incident retrieval and triage evals.")
+    parser.add_argument("--live", action="store_true", help="Run against configured Qdrant and Gemini.")
+    parser.add_argument("--json-report", type=Path, help="Write metrics and gate results to this JSON file.")
+    parser.add_argument("--min-recall-at-k", type=float, default=0.8)
+    parser.add_argument("--min-severity-accuracy", type=float, default=0.8)
+    args = parser.parse_args(argv)
+
+    cases = load_golden_cases(GOLDEN_CASES)
+    try:
+        results = asyncio.run(_run_live(cases)) if args.live else build_fixture_results(cases)
+    except RuntimeError as exc:
+        print(f"[FAIL] {exc}")
         return 1
 
-    print("PASS: Day 10 golden evals succeeded (guardrails + MCP 2.x tools).")
+    metrics = score_evaluation(cases, results)
+    failures = release_gate_failures(
+        metrics,
+        min_recall_at_k=args.min_recall_at_k,
+        min_severity_accuracy=args.min_severity_accuracy,
+    )
+    failures.extend(_existing_smoke_checks())
+    _print_summary(metrics, failures)
+    if args.json_report:
+        args.json_report.write_text(
+            json.dumps({"metrics": metrics, "gate_failures": failures}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    if failures:
+        return 1
+    print("PASS: model, retrieval, guardrail, and MCP evals succeeded.")
     return 0
 
 
