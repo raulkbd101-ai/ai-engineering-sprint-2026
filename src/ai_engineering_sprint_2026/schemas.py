@@ -24,3 +24,4 @@ class IncidentTriageResponse(BaseModel):
     recommended_action: str
     confidence: float = Field(..., ge=0.0, le=1.0)
     citations: list[str] = Field(default_factory=list)
+    warning: str | None = None

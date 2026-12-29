@@ -4,4 +4,4 @@
 |---|---|---|---|
 | 1 | Secrets in agent state | e2708ee | Done |
 | 2 | Fallback severity | b116704 | Done |
-| 3 | Ingestion and retrieval | | Next |
+| 3 | Ingestion and retrieval | PR #3 | Done |

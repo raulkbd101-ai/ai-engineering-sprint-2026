@@ -9,6 +9,7 @@ from .rag_service import retrieve_hybrid_runbooks
 from .schemas import IncidentRequest, IncidentTriageResponse, Severity
 
 logger = logging.getLogger(__name__)
+NO_RUNBOOK_WARNING = "No runbook retrieved. Verify this advice before acting."
 CRITICAL_PATTERN = re.compile(r"\b(out of memory|oom|down)\b")
 HIGH_PATTERN = re.compile(r"\b(timeouts?|timed out|slow|slowness)\b")
 
@@ -45,6 +46,7 @@ def _fallback_triage(
         recommended_action=action,
         confidence=0.60,
         citations=citations or [],
+        warning=None if citations else NO_RUNBOOK_WARNING,
     )
 
 
@@ -118,6 +120,7 @@ async def triage_incident_with_llm(
                 parsed = IncidentTriageResponse.model_validate_json(response.text)
                 parsed.incident_id = request.incident_id
                 parsed.citations = citations
+                parsed.warning = None if citations else NO_RUNBOOK_WARNING
                 span.update(
                     output={
                         "severity": parsed.severity.value,
