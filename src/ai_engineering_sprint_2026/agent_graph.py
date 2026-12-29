@@ -11,7 +11,6 @@ from .schemas import IncidentRequest, IncidentTriageResponse
 
 class IncidentState(TypedDict, total=False):
     request: dict
-    api_key: str
     model_name: str
     qdrant_url: str
     triage: dict
