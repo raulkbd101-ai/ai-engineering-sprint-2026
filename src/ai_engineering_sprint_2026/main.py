@@ -10,6 +10,7 @@ from .agent_graph import build_incident_graph
 from .config import get_settings
 from .llm_service import triage_incident_with_llm
 from .schemas import IncidentRequest, IncidentTriageResponse
+from fastapi import FastAPI, HTTPException, Request
 
 
 class ApprovalRequest(BaseModel):
@@ -103,7 +104,11 @@ async def start_agent_workflow(request: IncidentRequest, http_request: Request):
 async def resume_agent_workflow(approval: ApprovalRequest, http_request: Request):
     config = {"configurable": {"thread_id": approval.incident_id}}
     graph = getattr(http_request.app.state, "graph", None) or build_incident_graph()
-
+    snapshot = await graph.aget_state(config)
+    if not snapshot.values:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    if not snapshot.next:
+        raise HTTPException(status_code=409, detail="Incident is not awaiting approval")
     result = await graph.ainvoke(
         Command(resume={"approved": approval.approved, "note": approval.note}),
         config=config,
