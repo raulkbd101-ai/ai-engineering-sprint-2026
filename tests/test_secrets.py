@@ -28,7 +28,7 @@ def test_api_key_is_not_saved_in_checkpoints(monkeypatch, tmp_path):
         "ai_engineering_sprint_2026.agent_graph.triage_incident_with_llm",
         new=AsyncMock(return_value=fake_triage),
     ):
-        with TestClient(app) as client:
+        with TestClient(app, headers={"Authorization": "Bearer t-ravi"}) as client:
             response = client.post(
                 "/agent/start",
                 json={

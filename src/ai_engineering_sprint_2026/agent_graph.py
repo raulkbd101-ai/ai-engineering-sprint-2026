@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Literal, TypedDict
 
 from langgraph.checkpoint.memory import MemorySaver
@@ -16,6 +17,9 @@ class IncidentState(TypedDict, total=False):
     triage: dict
     approval_status: str
     reviewer_note: str
+    raised_by: str
+    decided_by: str
+    decided_at: str
     final_status: str
     execution_log: str
 
@@ -58,6 +62,8 @@ def human_approval_node(state: IncidentState) -> dict:
     return {
         "approval_status": "approved" if approved else "rejected",
         "reviewer_note": note,
+        "decided_by": decision.get("decided_by", ""),
+        "decided_at": datetime.now(timezone.utc).isoformat(),
     }
 
 

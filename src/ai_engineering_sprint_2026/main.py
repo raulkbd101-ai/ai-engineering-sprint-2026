@@ -1,16 +1,16 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel
 
 from .agent_graph import build_incident_graph
+from .auth import User, require_role
 from .config import get_settings
 from .llm_service import triage_incident_with_llm
 from .schemas import IncidentRequest, IncidentTriageResponse
-from fastapi import FastAPI, HTTPException, Request
 
 
 class ApprovalRequest(BaseModel):
@@ -70,13 +70,21 @@ async def triage_incident(request: IncidentRequest):
 
 
 @app.post("/agent/start")
-async def start_agent_workflow(request: IncidentRequest, http_request: Request):
+async def start_agent_workflow(
+    request: IncidentRequest,
+    http_request: Request,
+    user: User = Depends(require_role("responder", "approver")),
+):
     settings = get_settings()
     config = {"configurable": {"thread_id": request.incident_id}}
     graph = getattr(http_request.app.state, "graph", None) or build_incident_graph()
 
+    if (await graph.aget_state(config)).values:
+        raise HTTPException(status_code=409, detail="Incident already exists")
+
     result = await graph.ainvoke(
         {
+            "raised_by": user.name,
             "request": request.model_dump(mode="json"),
             "model_name": settings.gemini_model,
             "qdrant_url": settings.qdrant_url,
@@ -100,17 +108,33 @@ async def start_agent_workflow(request: IncidentRequest, http_request: Request):
         "execution_log": result.get("execution_log"),
     }
 
+
 @app.post("/agent/resume")
-async def resume_agent_workflow(approval: ApprovalRequest, http_request: Request):
+async def resume_agent_workflow(
+    approval: ApprovalRequest,
+    http_request: Request,
+    user: User = Depends(require_role("approver")),
+):
     config = {"configurable": {"thread_id": approval.incident_id}}
     graph = getattr(http_request.app.state, "graph", None) or build_incident_graph()
+
     snapshot = await graph.aget_state(config)
     if not snapshot.values:
         raise HTTPException(status_code=404, detail="Incident not found")
     if not snapshot.next:
         raise HTTPException(status_code=409, detail="Incident is not awaiting approval")
+    raised_by = snapshot.values.get("raised_by")
+    if raised_by in (None, user.name):
+        raise HTTPException(status_code=403, detail="A second person must approve")
+
     result = await graph.ainvoke(
-        Command(resume={"approved": approval.approved, "note": approval.note}),
+        Command(
+            resume={
+                "approved": approval.approved,
+                "note": approval.note,
+                "decided_by": user.name,
+            }
+        ),
         config=config,
     )
     return {
@@ -118,5 +142,8 @@ async def resume_agent_workflow(approval: ApprovalRequest, http_request: Request
         "thread_id": approval.incident_id,
         "approval_status": result.get("approval_status"),
         "reviewer_note": result.get("reviewer_note"),
+        "raised_by": result.get("raised_by"),
+        "decided_by": result.get("decided_by"),
+        "decided_at": result.get("decided_at"),
         "execution_log": result.get("execution_log"),
     }
