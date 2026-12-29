@@ -49,6 +49,7 @@ def human_approval_node(state: IncidentState) -> dict:
             "severity": triage["severity"],
             "recommended_action": triage["recommended_action"],
             "citations": triage.get("citations", []),
+            "warning": triage.get("warning"),
             "message": "Approve or reject this recommended production action.",
         }
     )
