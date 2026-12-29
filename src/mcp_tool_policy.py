@@ -1,6 +1,8 @@
 import hashlib
 import re
 import threading
+import time
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable
@@ -74,6 +76,28 @@ class ToolCallBudget:
             self.turn_calls = 0
 
 
+@dataclass
+class RollingWindowToolCallBudget:
+    max_calls: int = 12
+    window_seconds: float = 60.0
+    clock: Callable[[], float] = time.monotonic
+    _call_times: deque[float] = field(default_factory=deque, init=False, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def consume(self) -> str | None:
+        with self._lock:
+            now = self.clock()
+            while self._call_times and now - self._call_times[0] >= self.window_seconds:
+                self._call_times.popleft()
+            if len(self._call_times) >= self.max_calls:
+                return "rate_limit"
+            self._call_times.append(now)
+            return None
+
+    def start_turn(self) -> None:
+        pass
+
+
 def _sanitize(value: Any) -> Any:
     if isinstance(value, str):
         redacted, _ = redact_pii(value)
@@ -95,7 +119,7 @@ class MCPToolExecutor:
     def __init__(
         self,
         tools: dict[str, ToolSpec],
-        budget: ToolCallBudget | None = None,
+        budget: ToolCallBudget | RollingWindowToolCallBudget | None = None,
     ) -> None:
         self._tools = dict(tools)
         self.budget = budget or ToolCallBudget()
@@ -116,6 +140,11 @@ class MCPToolExecutor:
     ) -> Any:
         exhausted = self.budget.consume()
         if exhausted:
+            if exhausted == "rate_limit":
+                return _error(
+                    "rate_limit_exceeded",
+                    "The rolling-window tool-call rate limit has been reached.",
+                )
             return _error(
                 f"{exhausted}_tool_call_limit_exceeded",
                 f"The {exhausted} tool-call limit has been reached.",

@@ -14,6 +14,17 @@ from src.mcp_tool_policy import (
 )
 
 
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
 class WriteArguments(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -43,6 +54,40 @@ def test_allow_list_executes_read_only_tool():
     executor = create_tool_executor()
 
     result = executor.invoke("get_jira_incident", {"ticket_id": "inc-4092"})
+
+    assert result["severity"] == "HIGH"
+
+
+def test_standalone_mcp_rate_limit_allows_first_12_calls():
+    clock = FakeClock()
+    executor = create_tool_executor(clock=clock)
+
+    for _ in range(11):
+        executor.invoke("get_jira_incident", {"ticket_id": "INC-4092"})
+    twelfth = executor.invoke("get_jira_incident", {"ticket_id": "INC-4092"})
+
+    assert twelfth["severity"] == "HIGH"
+
+
+def test_standalone_mcp_rate_limit_rejects_13th_call():
+    clock = FakeClock()
+    executor = create_tool_executor(clock=clock)
+    for _ in range(12):
+        executor.invoke("get_jira_incident", {"ticket_id": "INC-4092"})
+
+    thirteenth = executor.invoke("get_jira_incident", {"ticket_id": "INC-4092"})
+
+    assert thirteenth["error"]["code"] == "rate_limit_exceeded"
+
+
+def test_standalone_mcp_rate_limit_allows_calls_after_window_expires():
+    clock = FakeClock()
+    executor = create_tool_executor(clock=clock)
+    for _ in range(12):
+        executor.invoke("get_jira_incident", {"ticket_id": "INC-4092"})
+    clock.advance(60)
+
+    result = executor.invoke("get_jira_incident", {"ticket_id": "INC-4092"})
 
     assert result["severity"] == "HIGH"
 

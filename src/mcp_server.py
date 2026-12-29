@@ -1,9 +1,12 @@
-from typing import Optional
+import time
+from typing import Callable, Optional
+
 from mcp.server.mcpserver import MCPServer
 
 from src.mcp_tool_policy import (
     JiraIncidentArguments,
     MCPToolExecutor,
+    RollingWindowToolCallBudget,
     TableauNodeHealthArguments,
     ToolAccess,
     ToolCallBudget,
@@ -70,10 +73,14 @@ TOOL_SPECS = {
 }
 
 
-def create_tool_executor(budget: ToolCallBudget | None = None) -> MCPToolExecutor:
+def create_tool_executor(
+    budget: ToolCallBudget | RollingWindowToolCallBudget | None = None,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+) -> MCPToolExecutor:
     return MCPToolExecutor(
         TOOL_SPECS,
-        budget=budget or ToolCallBudget(max_calls_per_run=12, max_calls_per_turn=12),
+        budget=budget or RollingWindowToolCallBudget(clock=clock),
     )
 
 
